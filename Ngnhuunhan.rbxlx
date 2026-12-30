@@ -1,0 +1,1177 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <Color3 name="Ambient">
+        <R>0.34</R>
+        <G>0.38</G>
+        <B>0.46</B>
+      </Color3>
+      <float name="Brightness">2</float>
+      <float name="ClockTime">14</float>
+      <bool name="GlobalShadows">true</bool>
+      <Color3 name="OutdoorAmbient">
+        <R>0.42</R>
+        <G>0.46</G>
+        <B>0.56</B>
+      </Color3>
+    </Properties>
+  </Item>
+  <Item class="ServerScriptService" referent="1">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="2">
+      <Properties>
+        <string name="Name">Environment</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[-- Ngnhuunhan: biển hướng dẫn, đường thử và bệ nhảy. Không cần HTTP hay thư viện.
+local world = workspace:WaitForChild("Ngnhuunhan")
+
+local function label(partName, title, subtitle)
+    local part = world:WaitForChild(partName)
+    for _, face in ipairs({Enum.NormalId.Front, Enum.NormalId.Back}) do
+        local surface = Instance.new("SurfaceGui")
+        surface.Name = "HuongDan"
+        surface.Face = face
+        surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+        surface.CanvasSize = Vector2.new(1100, 400)
+        surface.Parent = part
+        local text = Instance.new("TextLabel")
+        text.Size = UDim2.fromScale(1, 1)
+        text.BackgroundTransparency = 1
+        text.TextColor3 = Color3.fromRGB(235, 245, 255)
+        text.Font = Enum.Font.GothamBold
+        text.TextSize = 55
+        text.TextWrapped = true
+        text.Text = title .. "\n\n" .. subtitle
+        text.Parent = surface
+    end
+end
+
+label("WelcomeSign", "NGNHUUNHAN • SÂN THỬ", "Bật menu tiếng Việt • W A S D để đi • Space để nhảy")
+label("SpeedSign", "01 / CHẠY NHANH", "Đường dài 120 studs\nThử tốc độ 16 và 32")
+label("JumpSign", "02 / NHẢY CAO", "Bệ cao 3 • 6 • 9 • 12 studs\nThử nhảy thường và nhảy cao")
+label("FinishSign", "ĐÃ ĐẾN ĐÍCH", "Bấm Khôi phục thông số để so sánh\nNhấn R để về điểm xuất phát")
+
+for _, height in ipairs({3, 6, 9, 12}) do
+    local part = world:WaitForChild("Jump" .. height)
+    local marker = Instance.new("BillboardGui")
+    marker.Name = "DoCao"
+    marker.Size = UDim2.fromOffset(160, 44)
+    marker.StudsOffset = Vector3.new(0, height / 2 + 2, 0)
+    marker.AlwaysOnTop = false
+    marker.Parent = part
+    local text = Instance.new("TextLabel")
+    text.Size = UDim2.fromScale(1, 1)
+    text.BackgroundColor3 = Color3.fromRGB(22, 28, 43)
+    text.BackgroundTransparency = 0.15
+    text.TextColor3 = Color3.fromRGB(235, 245, 255)
+    text.Font = Enum.Font.GothamBold
+    text.TextSize = 22
+    text.Text = height .. " STUDS"
+    text.Parent = marker
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = text
+end
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="SoundService" referent="3">
+    <Properties>
+      <string name="Name">SoundService</string>
+      <bool name="RespectFilteringEnabled">true</bool>
+    </Properties>
+  </Item>
+  <Item class="StarterPlayer" referent="4">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <float name="CharacterJumpHeight">7.2</float>
+      <bool name="CharacterUseJumpPower">false</bool>
+      <float name="CharacterWalkSpeed">16</float>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="5">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="6">
+        <Properties>
+          <string name="Name">BloxVietDemo</string>
+          <string name="Source"><![CDATA[-- Blox Việt Demo | Mã gốc, không tải thư viện bên ngoài.
+-- Dùng ở phía client. Chưa kiểm thử trong Blox Fruits.
+-- Thử trong Studio: LocalScript trong StarterPlayer > StarterPlayerScripts.
+
+local Players = game:GetService("Players")
+local Input = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+assert(player, "Hãy chạy bản demo ở phía client.")
+local playerGui = player:WaitForChild("PlayerGui")
+local GUI_NAME = "BloxVietDemo"
+
+-- Đóng bản trước trước khi ghi nhận thông số ban đầu.
+local previous = playerGui:FindFirstChild(GUI_NAME)
+if previous then
+    local closer = previous:FindFirstChild("DongDemo")
+    if closer and closer:IsA("BindableFunction") then
+        closer:Invoke()
+    else
+        previous:Destroy()
+    end
+end
+
+local alive, fast, high, folded = true, false, false, false
+local connections, humanoid, saved = {}, nil, nil
+local characterVersion = 0
+local SPEED, JUMP_POWER, JUMP_HEIGHT = 32, 75, 14
+local colors = {
+    background = Color3.fromRGB(20, 24, 35),
+    surface = Color3.fromRGB(33, 40, 57),
+    accent = Color3.fromRGB(32, 139, 111),
+    text = Color3.fromRGB(239, 244, 255),
+    muted = Color3.fromRGB(166, 180, 203),
+}
+
+local function connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
+end
+
+local function make(className, properties, parent)
+    local object = Instance.new(className)
+    for key, value in pairs(properties) do
+        object[key] = value
+    end
+    object.Parent = parent
+    return object
+end
+
+local function round(object)
+    make("UICorner", {CornerRadius = UDim.new(0, 10)}, object)
+end
+
+local gui = make("ScreenGui", {
+    Name = GUI_NAME, ResetOnSpawn = false, DisplayOrder = 20,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, nil)
+local frame = make("Frame", {
+    Size = UDim2.fromOffset(324, 292),
+    Position = UDim2.new(0.5, -162, 0.5, -146),
+    BackgroundColor3 = colors.background, BorderSizePixel = 0,
+}, gui)
+round(frame)
+
+local function placeFrame(x, y)
+    local screen = gui.AbsoluteSize
+    local width = frame.Size.X.Scale * screen.X + frame.Size.X.Offset
+    local height = frame.Size.Y.Scale * screen.Y + frame.Size.Y.Offset
+    frame.Position = UDim2.fromOffset(
+        math.clamp(x, 0, math.max(0, screen.X - width)),
+        math.clamp(y, 0, math.max(0, screen.Y - height))
+    )
+end
+
+local function clampFrame()
+    local screen, position = gui.AbsoluteSize, frame.Position
+    placeFrame(position.X.Scale * screen.X + position.X.Offset,
+        position.Y.Scale * screen.Y + position.Y.Offset)
+end
+
+local title = make("TextLabel", {
+    Size = UDim2.new(1, -100, 0, 48), Position = UDim2.fromOffset(14, 0),
+    BackgroundTransparency = 1, Active = true,
+    Text = "BLOX VIỆT • DEMO", TextColor3 = colors.text,
+    Font = Enum.Font.GothamBold, TextSize = 16,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, frame)
+
+local function button(text, x, y, width, parent)
+    local object = make("TextButton", {
+        Text = text, Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(width, 38), BorderSizePixel = 0,
+        BackgroundColor3 = colors.surface, TextColor3 = colors.text,
+        Font = Enum.Font.GothamMedium, TextSize = 14,
+        AutoButtonColor = true,
+    }, parent)
+    round(object)
+    return object
+end
+
+local foldButton = button("−", 242, 5, 32, frame)
+local closeButton = button("×", 280, 5, 32, frame)
+local content = make("Frame", {
+    Position = UDim2.fromOffset(14, 55), Size = UDim2.fromOffset(296, 224),
+    BackgroundTransparency = 1,
+}, frame)
+local speedButton = button("", 0, 0, 296, content)
+local jumpButton = button("", 0, 46, 296, content)
+local resetButton = button("Khôi phục thông số", 0, 92, 296, content)
+local status = make("TextLabel", {
+    Position = UDim2.fromOffset(0, 140), Size = UDim2.fromOffset(296, 30),
+    BackgroundTransparency = 1, Text = "Đang chờ nhân vật…",
+    TextColor3 = colors.muted, Font = Enum.Font.Gotham, TextSize = 12,
+    TextWrapped = true,
+}, content)
+make("TextLabel", {
+    Position = UDim2.fromOffset(0, 175), Size = UDim2.fromOffset(296, 45),
+    BackgroundTransparency = 1, TextColor3 = colors.muted,
+    Text = "Kéo tiêu đề để di chuyển • Nhấn − để thu gọn\nDemo phía client • Chưa kiểm thử trong Blox Fruits",
+    Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true,
+}, content)
+
+-- Chỉ trả lại những giá trị bản demo vẫn đang giữ.
+local function restore()
+    if not humanoid or not humanoid.Parent or not saved then return end
+    if saved.speedApplied and humanoid.WalkSpeed == SPEED then
+        humanoid.WalkSpeed = saved.WalkSpeed
+    end
+    if saved.jumpApplied then
+        if humanoid.JumpPower == JUMP_POWER then
+            humanoid.JumpPower = saved.JumpPower
+        end
+        if humanoid.JumpHeight == JUMP_HEIGHT then
+            humanoid.JumpHeight = saved.JumpHeight
+        end
+    end
+    saved.speedApplied, saved.jumpApplied = false, false
+end
+
+local function apply()
+    speedButton.Text = "Chạy nhanh (32) • " .. (fast and "BẬT" or "TẮT")
+    jumpButton.Text = "Nhảy cao • " .. (high and "BẬT" or "TẮT")
+    speedButton.BackgroundColor3 = fast and colors.accent or colors.surface
+    jumpButton.BackgroundColor3 = high and colors.accent or colors.surface
+    if not humanoid or not humanoid.Parent or not saved then return end
+    if fast then
+        if not saved.speedApplied or humanoid.WalkSpeed ~= SPEED then
+            saved.WalkSpeed = humanoid.WalkSpeed
+        end
+        humanoid.WalkSpeed = SPEED
+    elseif saved.speedApplied and humanoid.WalkSpeed == SPEED then
+        humanoid.WalkSpeed = saved.WalkSpeed
+    end
+    if high then
+        if not saved.jumpApplied or humanoid.JumpPower ~= JUMP_POWER then
+            saved.JumpPower = humanoid.JumpPower
+        end
+        if not saved.jumpApplied or humanoid.JumpHeight ~= JUMP_HEIGHT then
+            saved.JumpHeight = humanoid.JumpHeight
+        end
+        humanoid.JumpPower, humanoid.JumpHeight = JUMP_POWER, JUMP_HEIGHT
+    elseif saved.jumpApplied then
+        if humanoid.JumpPower == JUMP_POWER then humanoid.JumpPower = saved.JumpPower end
+        if humanoid.JumpHeight == JUMP_HEIGHT then humanoid.JumpHeight = saved.JumpHeight end
+    end
+    saved.speedApplied, saved.jumpApplied = fast, high
+end
+
+local function bindCharacter(character)
+    characterVersion = characterVersion + 1
+    local version = characterVersion
+    restore()
+    humanoid, saved = nil, nil
+    status.Text = "Đang chờ nhân vật…"
+    task.spawn(function()
+        local target = character:WaitForChild("Humanoid", 10)
+        if not alive or version ~= characterVersion or player.Character ~= character then return end
+        if not target or not target:IsA("Humanoid") then
+            status.Text = "Chưa tìm thấy Humanoid. Hãy hồi sinh rồi thử lại."
+            return
+        end
+        humanoid = target
+        saved = {
+            WalkSpeed = target.WalkSpeed, JumpPower = target.JumpPower,
+            JumpHeight = target.JumpHeight, speedApplied = false, jumpApplied = false,
+        }
+        status.Text = "Sẵn sàng • Trò chơi có thể ghi đè thông số."
+        apply()
+    end)
+end
+
+local function cleanup()
+    if not alive then return end
+    alive = false
+    characterVersion = characterVersion + 1
+    restore()
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+    gui:Destroy()
+end
+
+local closer = make("BindableFunction", {Name = "DongDemo"}, gui)
+closer.OnInvoke = cleanup
+connect(gui.Destroying, cleanup)
+connect(closeButton.Activated, cleanup)
+connect(speedButton.Activated, function() fast = not fast; apply() end)
+connect(jumpButton.Activated, function() high = not high; apply() end)
+connect(resetButton.Activated, function()
+    fast, high = false, false
+    restore()
+    apply()
+end)
+connect(foldButton.Activated, function()
+    folded = not folded
+    content.Visible = not folded
+    frame.Size = UDim2.fromOffset(324, folded and 48 or 292)
+    foldButton.Text = folded and "+" or "−"
+    clampFrame()
+end)
+
+local dragging, dragInput, dragStart, frameStart
+connect(title.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging, dragInput = true, input
+        dragStart, frameStart = input.Position, frame.Position
+    end
+end)
+connect(Input.InputChanged, function(input)
+    if not dragging then return end
+    if input ~= dragInput and not (dragInput.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseMovement) then return end
+    local delta = input.Position - dragStart
+    local screen = gui.AbsoluteSize
+    local x = frameStart.X.Scale * screen.X + frameStart.X.Offset + delta.X
+    local y = frameStart.Y.Scale * screen.Y + frameStart.Y.Offset + delta.Y
+    placeFrame(x, y)
+end)
+connect(Input.InputEnded, function(input)
+    if input == dragInput then dragging, dragInput = false, nil end
+end)
+connect(player.CharacterAdded, bindCharacter)
+gui.Parent = playerGui
+clampFrame()
+apply()
+if player.Character then bindCharacter(player.Character) end
+
+return {Close = cleanup}
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="LocalScript" referent="7">
+        <Properties>
+          <string name="Name">Guide</string>
+          <string name="Source"><![CDATA[-- HUD và trở về điểm xuất phát trong map thử của bạn.
+local Players = game:GetService("Players")
+local Input = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "NgnhuunhanGuide"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.Size = UDim2.fromOffset(300, 104)
+panel.Position = UDim2.new(0, 18, 1, -122)
+panel.BackgroundColor3 = Color3.fromRGB(20, 24, 35)
+panel.BorderSizePixel = 0
+panel.Parent = gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = panel
+
+local info = Instance.new("TextLabel")
+info.Size = UDim2.new(1, -24, 0, 57)
+info.Position = UDim2.fromOffset(12, 6)
+info.BackgroundTransparency = 1
+info.TextColor3 = Color3.fromRGB(235, 245, 255)
+info.Font = Enum.Font.GothamMedium
+info.TextSize = 13
+info.TextXAlignment = Enum.TextXAlignment.Left
+info.TextWrapped = true
+info.Parent = panel
+
+local back = Instance.new("TextButton")
+back.Size = UDim2.new(1, -24, 0, 29)
+back.Position = UDim2.fromOffset(12, 65)
+back.BackgroundColor3 = Color3.fromRGB(32, 139, 111)
+back.BorderSizePixel = 0
+back.TextColor3 = Color3.fromRGB(255, 255, 255)
+back.Font = Enum.Font.GothamMedium
+back.TextSize = 12
+back.Text = "Về điểm xuất phát (R)"
+back.Parent = panel
+local backCorner = Instance.new("UICorner")
+backCorner.CornerRadius = UDim.new(0, 8)
+backCorner.Parent = back
+
+local function returnToStart()
+    local character = player.Character
+    if not character then return end
+    character:PivotTo(CFrame.new(0, 5, -42))
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if root then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+end
+
+local connections = {}
+table.insert(connections, back.Activated:Connect(returnToStart))
+table.insert(connections, Input.InputBegan:Connect(function(input, processed)
+    if not processed and input.KeyCode == Enum.KeyCode.R then returnToStart() end
+end))
+
+local elapsed = 0
+table.insert(connections, RunService.Heartbeat:Connect(function(dt)
+    elapsed = elapsed + dt
+    if elapsed < 0.15 then return end
+    elapsed = 0
+    local character = player.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then info.Text = "Đang chờ nhân vật…"; return end
+    local jump = humanoid.UseJumpPower and (humanoid.JumpPower .. " lực")
+        or (string.format("%.1f", humanoid.JumpHeight) .. " studs")
+    info.Text = "NGNHUUNHAN • MÔI TRƯỜNG THỬ\nTốc độ: " .. humanoid.WalkSpeed .. "  |  Nhảy: " .. jump
+end))
+gui.Destroying:Connect(function()
+    for _, connection in ipairs(connections) do connection:Disconnect() end
+end)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="8">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <float name="FallenPartsDestroyHeight">-50</float>
+      <float name="Gravity">196.2</float>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Folder" referent="9">
+      <Properties>
+        <string name="Name">Ngnhuunhan</string>
+      </Properties>
+      <Item class="Part" referent="10">
+        <Properties>
+          <string name="Name">Courtyard</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">1712435</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>-2</Y>
+            <Z>-35</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>110</X>
+            <Y>4</Y>
+            <Z>50</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="11">
+        <Properties>
+          <string name="Name">Distance0</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>-10</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="12">
+        <Properties>
+          <string name="Name">Distance1</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>10</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="13">
+        <Properties>
+          <string name="Name">Distance2</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>30</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="14">
+        <Properties>
+          <string name="Name">Distance3</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>50</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="15">
+        <Properties>
+          <string name="Name">Distance4</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>70</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="16">
+        <Properties>
+          <string name="Name">Distance5</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>90</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="17">
+        <Properties>
+          <string name="Name">Distance6</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6720678</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>0.1</Y>
+            <Z>110</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>0.12</Y>
+            <Z>0.6</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="18">
+        <Properties>
+          <string name="Name">Finish</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">1712435</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>-1</Y>
+            <Z>125</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>110</X>
+            <Y>2</Y>
+            <Z>28</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="19">
+        <Properties>
+          <string name="Name">FinishGlow</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>0.15</Y>
+            <Z>112</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>110</X>
+            <Y>0.25</Y>
+            <Z>1</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="20">
+        <Properties>
+          <string name="Name">FinishSign</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <bool name="CanCollide">false</bool>
+          <Color3uint8 name="Color3uint8">1185572</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>6</Y>
+            <Z>138</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>32</X>
+            <Y>8</Y>
+            <Z>0.7</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="21">
+        <Properties>
+          <string name="Name">Jump12</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">9066948</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>6</Y>
+            <Z>88</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>12</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="22">
+        <Properties>
+          <string name="Name">Jump3</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">6052262</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>1.5</Y>
+            <Z>10</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>3</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="23">
+        <Properties>
+          <string name="Name">Jump6</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">7035312</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>3</Y>
+            <Z>36</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>6</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="24">
+        <Properties>
+          <string name="Name">Jump9</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">8018362</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>4.5</Y>
+            <Z>62</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>9</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="25">
+        <Properties>
+          <string name="Name">JumpGround</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2369853</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>-1</Y>
+            <Z>50</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>54</X>
+            <Y>2</Y>
+            <Z>120</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="26">
+        <Properties>
+          <string name="Name">JumpLip12</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">10259706</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>12.1</Y>
+            <Z>88</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>0.2</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="27">
+        <Properties>
+          <string name="Name">JumpLip3</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">10259706</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>3.1</Y>
+            <Z>10</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>0.2</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="28">
+        <Properties>
+          <string name="Name">JumpLip6</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">10259706</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>6.1</Y>
+            <Z>36</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>0.2</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="29">
+        <Properties>
+          <string name="Name">JumpLip9</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">10259706</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>9.1</Y>
+            <Z>62</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>12</X>
+            <Y>0.2</Y>
+            <Z>14</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="30">
+        <Properties>
+          <string name="Name">JumpSign</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <bool name="CanCollide">false</bool>
+          <Color3uint8 name="Color3uint8">1185572</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>24</X>
+            <Y>5</Y>
+            <Z>-9</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>28</X>
+            <Y>7</Y>
+            <Z>0.7</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="31">
+        <Properties>
+          <string name="Name">Ocean</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">663347</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>-12</Y>
+            <Z>30</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>380</X>
+            <Y>6</Y>
+            <Z>340</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="32">
+        <Properties>
+          <string name="Name">Pillar-56_-15</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>-56</X>
+            <Y>4.5</Y>
+            <Z>-15</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="33">
+        <Properties>
+          <string name="Name">Pillar-56_-56</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>-56</X>
+            <Y>4.5</Y>
+            <Z>-56</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="34">
+        <Properties>
+          <string name="Name">Pillar-56_112</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>-56</X>
+            <Y>4.5</Y>
+            <Z>112</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="35">
+        <Properties>
+          <string name="Name">Pillar-56_138</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>-56</X>
+            <Y>4.5</Y>
+            <Z>138</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="36">
+        <Properties>
+          <string name="Name">Pillar56_-15</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>56</X>
+            <Y>4.5</Y>
+            <Z>-15</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="37">
+        <Properties>
+          <string name="Name">Pillar56_-56</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>56</X>
+            <Y>4.5</Y>
+            <Z>-56</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="38">
+        <Properties>
+          <string name="Name">Pillar56_112</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>56</X>
+            <Y>4.5</Y>
+            <Z>112</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="39">
+        <Properties>
+          <string name="Name">Pillar56_138</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>56</X>
+            <Y>4.5</Y>
+            <Z>138</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>1.4</X>
+            <Y>9</Y>
+            <Z>1.4</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="40">
+        <Properties>
+          <string name="Name">Runway</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2371655</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>-1</Y>
+            <Z>50</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>20</X>
+            <Y>2</Y>
+            <Z>120</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="41">
+        <Properties>
+          <string name="Name">RunwayLeft</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>-42.5</X>
+            <Y>0.1</Y>
+            <Z>50</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>0.5</X>
+            <Y>0.25</Y>
+            <Z>120</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="42">
+        <Properties>
+          <string name="Name">RunwayRight</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <token name="Material">288</token>
+          <Vector3 name="Position">
+            <X>-21.5</X>
+            <Y>0.1</Y>
+            <Z>50</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>0.5</X>
+            <Y>0.25</Y>
+            <Z>120</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="SpawnLocation" referent="43">
+        <Properties>
+          <string name="Name">Spawn</string>
+          <bool name="AllowTeamChangeOnTouch">false</bool>
+          <bool name="Anchored">true</bool>
+          <Color3uint8 name="Color3uint8">2087347</Color3uint8>
+          <int name="Duration">0</int>
+          <token name="Material">288</token>
+          <bool name="Neutral">true</bool>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>0.5</Y>
+            <Z>-42</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>10</X>
+            <Y>1</Y>
+            <Z>10</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="44">
+        <Properties>
+          <string name="Name">SpeedSign</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <bool name="CanCollide">false</bool>
+          <Color3uint8 name="Color3uint8">1185572</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>-32</X>
+            <Y>5</Y>
+            <Z>-9</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>23</X>
+            <Y>7</Y>
+            <Z>0.7</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="45">
+        <Properties>
+          <string name="Name">WelcomeSign</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <bool name="CanCollide">false</bool>
+          <Color3uint8 name="Color3uint8">1185572</Color3uint8>
+          <token name="Material">272</token>
+          <Vector3 name="Position">
+            <X>0</X>
+            <Y>11</Y>
+            <Z>-58</Z>
+          </Vector3>
+          <Vector3 name="size">
+            <X>52</X>
+            <Y>13</Y>
+            <Z>1</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+</roblox>
