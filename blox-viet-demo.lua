@@ -1,15 +1,23 @@
 -- Blox Việt Demo | Mã gốc, không tải thư viện bên ngoài.
--- Dùng ở phía client. Chưa kiểm thử trong Blox Fruits.
+-- Chạy trong Roblox Studio hoặc sân thử Ngnhuunhan.
 -- Thử trong Studio: LocalScript trong StarterPlayer > StarterPlayerScripts.
+-- Auto Farm cần máy chủ của map Ngnhuunhan; không có bộ farm Blox Fruits.
 
 local Players = game:GetService("Players")
 local Input = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+if not game:GetService("RunService"):IsStudio() then
+    local arena = workspace:WaitForChild("Ngnhuunhan", 8)
+    if not arena or not ReplicatedStorage:WaitForChild("NgnhuunhanFarm", 8) then
+        return nil
+    end
+end
 local player = Players.LocalPlayer
 assert(player, "Hãy chạy bản demo ở phía client.")
 local playerGui = player:WaitForChild("PlayerGui")
 local GUI_NAME = "BloxVietDemo"
 
--- Đóng bản trước trước khi ghi nhận thông số ban đầu.
+-- Đóng menu cũ rồi ghi nhận thông số ban đầu.
 local previous = playerGui:FindFirstChild(GUI_NAME)
 if previous then
     local closer = previous:FindFirstChild("DongDemo")
@@ -23,6 +31,8 @@ end
 local alive, fast, high, folded = true, false, false, false
 local connections, humanoid, saved = {}, nil, nil
 local characterVersion = 0
+local farmToggle, farmWanted, farmEnabled = nil, false, false
+local PANEL_HEIGHT = 392
 local SPEED, JUMP_POWER, JUMP_HEIGHT = 32, 75, 14
 local colors = {
     background = Color3.fromRGB(20, 24, 35),
@@ -56,8 +66,8 @@ local gui = make("ScreenGui", {
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, nil)
 local frame = make("Frame", {
-    Size = UDim2.fromOffset(324, 292),
-    Position = UDim2.new(0.5, -162, 0.5, -146),
+    Size = UDim2.fromOffset(324, PANEL_HEIGHT),
+    Position = UDim2.new(0.5, -162, 0.5, -PANEL_HEIGHT / 2),
     BackgroundColor3 = colors.background, BorderSizePixel = 0,
 }, gui)
 round(frame)
@@ -101,24 +111,100 @@ end
 local foldButton = button("−", 242, 5, 32, frame)
 local closeButton = button("×", 280, 5, 32, frame)
 local content = make("Frame", {
-    Position = UDim2.fromOffset(14, 55), Size = UDim2.fromOffset(296, 224),
+    Position = UDim2.fromOffset(14, 55), Size = UDim2.fromOffset(296, 332),
     BackgroundTransparency = 1,
 }, frame)
 local speedButton = button("", 0, 0, 296, content)
 local jumpButton = button("", 0, 46, 296, content)
-local resetButton = button("Khôi phục thông số", 0, 92, 296, content)
+local farmButton = button("Auto Farm • ĐANG KẾT NỐI", 0, 92, 296, content)
+farmButton.AutoButtonColor = false
+local resetButton = button("Khôi phục & dừng farm", 0, 138, 296, content)
 local status = make("TextLabel", {
-    Position = UDim2.fromOffset(0, 140), Size = UDim2.fromOffset(296, 30),
+    Position = UDim2.fromOffset(0, 184), Size = UDim2.fromOffset(296, 32),
     BackgroundTransparency = 1, Text = "Đang chờ nhân vật…",
     TextColor3 = colors.muted, Font = Enum.Font.Gotham, TextSize = 12,
     TextWrapped = true,
 }, content)
+local farmStatus = make("TextLabel", {
+    Position = UDim2.fromOffset(0, 219), Size = UDim2.fromOffset(296, 32),
+    BackgroundTransparency = 1, Text = "Đang tìm máy chủ farm của map Ngnhuunhan…",
+    TextColor3 = colors.muted, Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true,
+}, content)
+local rewards = make("TextLabel", {
+    Position = UDim2.fromOffset(0, 255), Size = UDim2.fromOffset(296, 22),
+    BackgroundTransparency = 1, Text = "XP: 0  •  Vàng: 0  •  Hạ: 0",
+    TextColor3 = colors.text, Font = Enum.Font.GothamMedium, TextSize = 12,
+}, content)
 make("TextLabel", {
-    Position = UDim2.fromOffset(0, 175), Size = UDim2.fromOffset(296, 45),
+    Position = UDim2.fromOffset(0, 283), Size = UDim2.fromOffset(296, 42),
     BackgroundTransparency = 1, TextColor3 = colors.muted,
-    Text = "Kéo tiêu đề để di chuyển • Nhấn − để thu gọn\nDemo phía client • Chưa kiểm thử trong Blox Fruits",
+    Text = "Kéo tiêu đề • Nhấn − để thu gọn\nAuto Farm chỉ chạy trong map Ngnhuunhan",
     Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true,
 }, content)
+
+local function drawFarm()
+    if not farmToggle then return end
+    farmButton.Text = "Auto Farm • " .. (farmWanted and (farmEnabled and "BẬT" or "ĐANG BẬT…") or "TẮT")
+    farmButton.BackgroundColor3 = farmWanted and colors.accent or colors.surface
+end
+
+local function requestFarm(enabled)
+    farmWanted = enabled
+    if not enabled then farmEnabled = false end
+    if farmToggle then
+        local ok = pcall(function() farmToggle:FireServer(enabled) end)
+        if not ok then
+            farmWanted, farmEnabled = false, false
+            farmStatus.Text = "Mất kết nối máy chủ farm. Hãy mở lại menu."
+        end
+    else
+        farmWanted = false
+        farmStatus.Text = "Auto Farm cần map Ngnhuunhan đi kèm."
+    end
+    drawFarm()
+end
+
+local function isCounter(value)
+    return type(value) == "number" and value == value
+        and value >= 0 and value <= 1000000000 and value % 1 == 0
+end
+
+task.spawn(function()
+    local folder = ReplicatedStorage:WaitForChild("NgnhuunhanFarm", 8)
+    if not alive then return end
+    local toggle = folder and folder:WaitForChild("Toggle", 3)
+    if not alive then return end
+    local remoteStatus = folder and folder:WaitForChild("Status", 3)
+    if not alive then return end
+    if not toggle or not toggle:IsA("RemoteEvent")
+        or not remoteStatus or not remoteStatus:IsA("RemoteEvent") then
+        farmButton.Text = "Auto Farm • CHỈ MAP DEMO"
+        farmStatus.Text = "Mở map Ngnhuunhan để farm NPC và nhận XP/vàng."
+        return
+    end
+    farmToggle = toggle
+    farmButton.AutoButtonColor = true
+    farmStatus.Text = "Sẵn sàng • Tự tìm NPC, đánh và nhận XP/vàng."
+    drawFarm()
+    connect(remoteStatus.OnClientEvent, function(data)
+        if not alive or type(data) ~= "table" or type(data.enabled) ~= "boolean"
+            or not isCounter(data.xp) or not isCounter(data.gold) or not isCounter(data.kills) then return end
+        -- Bỏ qua phản hồi bật cũ sau khi người chơi đã bấm dừng.
+        if data.enabled and not farmWanted then return end
+        farmWanted, farmEnabled = data.enabled, data.enabled
+        rewards.Text = string.format("XP: %d  •  Vàng: %d  •  Hạ: %d", data.xp, data.gold, data.kills)
+        if type(data.message) == "string" then
+            farmStatus.Text = string.sub(data.message, 1, 180)
+        elseif data.enabled and type(data.target) == "string" then
+            farmStatus.Text = "Đang farm: " .. string.sub(data.target, 1, 90)
+        else
+            farmStatus.Text = data.enabled and "Đang tìm NPC…" or "Đã dừng Auto Farm."
+        end
+        drawFarm()
+    end)
+    -- Đồng bộ số thưởng của phiên hiện tại và bảo đảm trạng thái ban đầu đã dừng.
+    requestFarm(false)
+end)
 
 -- Chỉ trả lại những giá trị bản demo vẫn đang giữ.
 local function restore()
@@ -169,6 +255,7 @@ end
 local function bindCharacter(character)
     characterVersion = characterVersion + 1
     local version = characterVersion
+    if farmWanted or farmEnabled then requestFarm(false) end
     restore()
     humanoid, saved = nil, nil
     status.Text = "Đang chờ nhân vật…"
@@ -184,13 +271,14 @@ local function bindCharacter(character)
             WalkSpeed = target.WalkSpeed, JumpPower = target.JumpPower,
             JumpHeight = target.JumpHeight, speedApplied = false, jumpApplied = false,
         }
-        status.Text = "Sẵn sàng • Trò chơi có thể ghi đè thông số."
+        status.Text = "Sẵn sàng • Chọn tính năng để bắt đầu."
         apply()
     end)
 end
 
 local function cleanup()
     if not alive then return end
+    if farmWanted or farmEnabled then requestFarm(false) end
     alive = false
     characterVersion = characterVersion + 1
     restore()
@@ -204,7 +292,19 @@ connect(gui.Destroying, cleanup)
 connect(closeButton.Activated, cleanup)
 connect(speedButton.Activated, function() fast = not fast; apply() end)
 connect(jumpButton.Activated, function() high = not high; apply() end)
+connect(farmButton.Activated, function()
+    if not farmToggle then
+        farmStatus.Text = "Auto Farm chỉ có trong map Ngnhuunhan đi kèm."
+        return
+    end
+    if not farmWanted and (not humanoid or not humanoid.Parent or humanoid.Health <= 0) then
+        farmStatus.Text = "Chờ nhân vật hồi sinh rồi bật Auto Farm."
+        return
+    end
+    requestFarm(not farmWanted)
+end)
 connect(resetButton.Activated, function()
+    if farmWanted or farmEnabled then requestFarm(false) end
     fast, high = false, false
     restore()
     apply()
@@ -212,7 +312,7 @@ end)
 connect(foldButton.Activated, function()
     folded = not folded
     content.Visible = not folded
-    frame.Size = UDim2.fromOffset(324, folded and 48 or 292)
+    frame.Size = UDim2.fromOffset(324, folded and 48 or PANEL_HEIGHT)
     foldButton.Text = folded and "+" or "−"
     clampFrame()
 end)
